@@ -1,6 +1,6 @@
 # ARESemcommBot — Phased roadmap
 
-The separate 0.1.0 prototype demonstrates Phase 0 fixture replay and provides a small timeline and source health view. This repository starts with the Phase 0 design baseline. Manual reports and operator review remain part of Phase 1. Phases 2–5 remain planned.
+Phase 1 incorporates the 0.1.0 fixture importer and adds a private browser dashboard, manual exercise reports, and evidence-backed review. The exercise-only milestone passed its synthetic tests. See the [acceptance criteria](ACCEPTANCE_CRITERIA.md) for coverage. Phases 2–5 remain planned.
 
 | Phase | Milestone | Deliverables | Exit gate |
 |---|---|---|---|
@@ -11,8 +11,8 @@ The separate 0.1.0 prototype demonstrates Phase 0 fixture replay and provides a 
 | 4 | Live integration and recovery | MQTT subscriber, backfill, multi-county scopes, offline import/export | Disconnect broker, replay duplicates/out-of-order, recover without event loss after backfill; source silence flagged. |
 | 5 | Exercise/operational readiness | Access control, backups, retention, tabletop and after-action report | Complete documented mock activation and restoration; EC sign-off on SOP and no automatic transmission/dispatch. |
 
-## First working session
-Implement an offline fixture importer, SQLite inbox and private event timeline with exercise isolation, duplicate handling and source health. Use synthetic WxBot/RadioBot events before connecting either live service.
+## Phase 1 test session
+Run the example exercise in the [README](../README.md) before adding any operational integration. Use a new exercise database for each run.
 
 ## Definition of done
 - Demonstrate milestone tests; record platform, versions, fixture data and actual outcomes.

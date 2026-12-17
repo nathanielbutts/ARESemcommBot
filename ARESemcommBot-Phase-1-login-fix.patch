@@ -1,0 +1,41 @@
+diff --git a/src/ares_emcommbot/dashboard.py b/src/ares_emcommbot/dashboard.py
+--- a/src/ares_emcommbot/dashboard.py
++++ b/src/ares_emcommbot/dashboard.py
+@@ -160,7 +160,8 @@
+     def end_headers(self):
+         self.send_header("Cache-Control", "no-store")
+         self.send_header("X-Content-Type-Options", "nosniff")
+-        self.send_header("Referrer-Policy", "no-referrer")
++        # Preserve the loopback Origin on browser form POSTs for do_POST's check.
++        self.send_header("Referrer-Policy", "same-origin")
+         self.send_header("Content-Security-Policy",
+                          "default-src 'none'; style-src 'unsafe-inline'; "
+                          "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+diff --git a/tests/test_dashboard.py b/tests/test_dashboard.py
+--- a/tests/test_dashboard.py
++++ b/tests/test_dashboard.py
+@@ -60,7 +60,8 @@
+             connection.close()
+ 
+     def login(self):
+-        status, _, headers = self.request("POST", "/login", {"code": self.code})
++        status, _, headers = self.request("POST", "/login", {"code": self.code},
++                                          Origin=f"http://127.0.0.1:{self.port}")
+         self.assertEqual(status, 303)
+         self.cookie = headers["Set-Cookie"].split(";", 1)[0]
+         status, body, _ = self.request()
+@@ -77,6 +78,14 @@
+         self.assertIn("Access code", body)
+         self.assertNotIn("simulated report of water", body)
+         self.assertEqual(headers["Cache-Control"], "no-store")
++        self.assertEqual(headers["Referrer-Policy"], "same-origin")
++        status, body, _ = self.request("POST", "/login", {"code": self.code}, Origin="null")
++        self.assertEqual(status, 403)
++        self.assertIn("Request blocked", body)
++        status, body, _ = self.request("POST", "/login", {"code": "invalid"},
++                                       Origin=f"http://127.0.0.1:{self.port}")
++        self.assertEqual(status, 403)
++        self.assertIn("Access code is incorrect.", body)
+         self.assertEqual(self.request(Host="example.test")[0], 400)
+         self.assertEqual(self.request("POST", "/report", {"description": "Unauthorized"})[0], 403)
+ 

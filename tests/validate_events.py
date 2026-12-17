@@ -4,12 +4,16 @@ import copy
 import hashlib
 import json
 from pathlib import Path
-from jsonschema import Draft202012Validator, FormatChecker
+from jsonschema import Draft202012Validator
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from ares_emcommbot.inbox import FORMATS
 
 shared = Path(__file__).resolve().parents[1] / "shared"
 schema = json.loads((shared / "event.schema.json").read_text())
 Draft202012Validator.check_schema(schema)
-validator = Draft202012Validator(schema, format_checker=FormatChecker())
+validator = Draft202012Validator(schema, format_checker=FORMATS)
 samples = []
 for filepath in sorted((shared / "examples").glob("*.json")):
     sample = json.loads(filepath.read_text())

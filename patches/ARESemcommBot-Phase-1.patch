@@ -1,0 +1,1412 @@
+diff --git a/README.md b/README.md
+index 35beab3722418095a9032269286734f08df9c73f..f8da9c19da07c8d8872a4d329f69780d0eed1d51 100644
+--- a/README.md
++++ b/README.md
+@@ -1,28 +1,53 @@
+ # ARESemcommBot
+ 
+-Private, offline-first situational awareness for Warren County Kentucky ARES, with portable geographic configuration. Phase 0 starts with synthetic weather and radio event replay on Linux.
++Private, offline-first situational awareness for Warren County Kentucky ARES. The Phase 1 dashboard runs locally on Linux and accepts synthetic exercise events. An operator can review manual reports and simulated radio reports beside the event timeline and source health.
+ 
+-This commit establishes the design and shared contract. The independently saved 0.1.0 fixture prototype remains the reference for the implementation review. The project and repository use the ARESemcommBot name. Events retain the existing shared wire identifier `ARESSemcommBot`.
++## Run an exercise
+ 
+-## Repository layout
++From the repository root, use Python 3.11 or newer. Python 3.12 is the reference.
+ 
+-| Path | Contents |
+-|---|---|
+-| `CHATGPT_PROJECT_INSTRUCTIONS.md` | Project scope and engineering rules |
+-| `docs/ARCHITECTURE.md` | Proposed system and existing prototype behavior |
+-| `docs/ROADMAP.md` | Milestones and exit gates |
+-| `docs/ACCEPTANCE_CRITERIA.md` | Acceptance plan and prior fixture results |
+-| `docs/PHASE_0_REVIEW.md` | Design decisions, open items and Phase 0 acceptance status |
+-| `config.example.yaml` | Deployment design template with a Warren County example |
+-| `shared/` | Unchanged event schema, contract, checksums and six synthetic examples |
+-| `.github/pull_request_template.md` | Review prompts for event handling changes |
++```bash
++python3 -m venv .venv
++source .venv/bin/activate
++python -m pip install -r requirements.txt
++export PYTHONPATH=src
++
++python -m ares_emcommbot --db data/phase1/events.sqlite3 import shared/examples/*.json
++python -m ares_emcommbot --db data/phase1/events.sqlite3 dashboard --operator KQ4TIV
++```
++
++Open the printed URL, usually `http://127.0.0.1:8103/`, on the same computer. Enter the access code from the terminal. Each launch issues a new code and uses the specified operator identity for report and review records. The default identity is your Linux account. Stop the dashboard with Ctrl+C.
++
++1. In **Manual report**, enter a fictional report and optionally its explicitly reported location.
++2. In **Review queue**, open **Review pending** under the report. The queue also includes simulated radio transmissions from the selected area.
++3. Open an event UUID under **Latest events** to inspect the original evidence. Use one or more event UUIDs from the same exercise area. For a radio report, cite at least one event besides the transmission under review. Separate UUIDs with spaces or line breaks.
++4. Choose **Verified** or **Rejected**, enter the reason, and record the decision. The queue displays the reviewer, UTC decision time, reason and evidence links. Decisions are final in Phase 1.
++
++The default area is `us-ky-warren` and the timeline displays `America/Chicago` time. Use `dashboard --area AREA_ID --timezone ZONE` for another fixture area, `--stale-after SECONDS` to set source freshness, or `--port 0` for an available loopback port. The dashboard refreshes when the page is loaded. The YAML file is a deployment design template. This release uses command-line settings.
++
++Manual location starts as unknown. The dashboard displays receiver or other area metadata on the original event as provenance. It does not assign that location to the report. Review decisions neither overwrite original events nor run incident, activation, transmission, or publication workflows.
+ 
+-Add the local importer under `src/ares_emcommbot/` and fixture checks under `tests/` when the baseline advances to implementation. Add operational service files only when the deployment work begins.
++## Work from the terminal
+ 
+-## Verify the shared files
++```bash
++python -m ares_emcommbot --db data/phase1/events.sqlite3 timeline --area us-ky-warren
++python -m ares_emcommbot --db data/phase1/events.sqlite3 health --as-of 2026-12-16T19:03:00Z
++```
++
++Import accepts a single event per `.json` file or newline-delimited event objects in `.jsonl` files. Import exit status 2 means at least one record was rejected. Its JSON response includes counts and safe diagnostics. Exit status 1 indicates an operational error.
++
++## Verify, back up and roll back
+ 
+ ```bash
+ (cd shared && sha256sum -c SHA256SUMS)
++python tests/validate_events.py
++python -m unittest discover -s tests -v
+ ```
+ 
+-Use the [Phase 0 review](docs/PHASE_0_REVIEW.md) for the implementation boundary and the decisions to carry forward.
++The dashboard and CLI run offline once dependencies are installed. For an offline install, prepare a wheelhouse on a connected machine with the same platform and Python version, then install with `python -m pip install --no-index --find-links wheelhouse -r requirements.txt`.
++
++Every database belongs in an owner-only directory. Use a separate directory and database per exercise. The browser session is local to one operator and binds only to IPv4 loopback. Keep its access code private.
++
++If you have a 0.1.0 prototype database, stop all processes using it and save a private copy before opening it with Phase 1. The first write or dashboard start adds the manual report and review tables in a SQLite transaction. To roll back, stop the dashboard and importer, preserve the Phase 1 database for its review records, and use the original code with the pre-upgrade copy in a private directory.
++
++See the [roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), and [acceptance criteria](docs/ACCEPTANCE_CRITERIA.md) for scope and test results.
+diff --git a/docs/ACCEPTANCE_CRITERIA.md b/docs/ACCEPTANCE_CRITERIA.md
+index bbe1399c91b5bb9629187b3cd30a54432cc57269..1aba7c8bf1963972bed6eab00e17f5e67c415c52 100644
+--- a/docs/ACCEPTANCE_CRITERIA.md
++++ b/docs/ACCEPTANCE_CRITERIA.md
+@@ -2,7 +2,22 @@
+ 
+ The checks below record current fixture coverage and proposed operational release gates. Track ID, setup, steps, observed results, pass/fail, evidence, operator and date. Never exercise live emergency notifications without coordination.
+ 
+-## Verified for 0.1.0
++## Verified for Phase 1 exercise use (0.2.0)
++
++Linux x86-64, Python 3.12.16, jsonschema 4.26.0. The checks used the six shared synthetic examples and temporary private databases.
++
++| Check | Result |
++|---|---|
++| Shared fixture contract | Unchanged shared checksums, six valid examples, and seven negative mutations passed. |
++| Repeat replay | Three CLI imports of the six examples yielded six, zero, and zero insertions. Concurrent fixture replay held one copy. |
++| Dashboard review | Manual reports passed both terminal decisions. The audit retained reviewer, UTC time, reason, and evidence. A duplicate decision, missing evidence, and using the target radio transmission as its own evidence were rejected. |
++| Privacy and location | Loopback session, host validation, CSRF, cross-origin request rejection, literal rendering of report text, and same-area evidence were verified. Missing report location displayed as unknown while receiver provenance stayed on the source event. |
++| Migration and restart | The dashboard upgraded a test version 1 database and retained its events. A decision survived restart and still required a new session to view. |
++| Browser check | The HTTP suite exercised the browser routes and forms. An interactive browser check remains open because Chromium was unavailable in the test environment. |
++
++The exercise dashboard meets the Phase 1 synthetic review gate. Reference Raspberry Pi testing, operational access controls, field deployment, and the common gates below remain separate milestones.
++
++## Previously verified for 0.1.0
+ 
+ In the separate 0.1.0 prototype archive, run `python tests/validate_events.py` and `python -m unittest discover -s tests -v`. The checks passed on Linux with Python 3.12.16 and jsonschema 4.26.0. See the [Phase 0 review](PHASE_0_REVIEW.md) for the remaining gates.
+ 
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index ea6c65855d5294184280e43b9d700050887a16a0..5b9c51ee6ad182a90ac2e8f6bf4c53fed9caa1a3 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -8,16 +8,24 @@ Combine verified weather events, unverified radio observations and operator repo
+ WxBot + RadioBot → MQTT/inbox or offline JSONL → validation + dedup → event store → rules + incident review → approval → private dashboard / SITREP
+ ```
+ 
+-## Behavior in the separate 0.1.0 prototype
++## Exercise inbox and diagnostic views
+ 
+ - The import command reads local exercise fixtures, validates the unchanged Draft 2020-12 schema and checks exercise routing and time ranges. SQLite serializes writes in one transaction per file. The inbox keeps the original envelope bytes, source metadata and import timestamp. Retrying an event ID with the same decoded content is idempotent. A conflicting envelope or bad input is recorded in a digest-only quarantine. CLI output ties rejections to fixture names and line numbers.
+ - The exercise database has a version and application ID and uses a local account's filesystem permissions for privacy. The timeline and health open it read-only. Exercise-only import rejects live and ambiguous alert status. The inbox uses an exercise constraint and has no live view. Use separate private database directories for separate exercise sessions.
+ - The timeline sorts by occurrence time, record time and ID. The displayed time zone is configurable. It preserves supplied provenance and labels. Evidence and supersession references resolve as the corresponding events arrive. Stored envelopes do not change. The first slice stores supplied geometry as provenance; geographic validation and mapping are future work.
+ - Source health uses event time and groups evidence by area, bot and instance. For each component it presents the latest report as of the requested time, alongside its age and freshness. Absent WxBot or RadioBot evidence shows unknown freshness. Reports delayed in transit and replays retain their original time. Health is scoped to the exercise inbox and does not evaluate hazards.
+ 
++## Phase 1 dashboard
++
++- The Python standard-library dashboard binds to `127.0.0.1`. A random terminal access code grants a session cookie, and state-changing forms require a session and a separate CSRF token. The launch-time operator label defaults to the OS user and is recorded with actions. Per-user authentication and roles are planned for operational use.
++- The timeline shows the original event type, source, supplied verification, and location basis. The original event is available behind its UUID. Source health reports exercise feed activity and component freshness independently of incident state.
++- Manual reports are exercise-local SQLite records with an area, operator, UTC submission time, description, and optional operator-provided location text. The queue includes manual reports and radio transmissions. The area scopes access and evidence. Receiver metadata and county labels do not populate the report location.
++- Each decision records the reviewer, UTC time, verified or rejected status, reason, and up to ten existing same-area evidence IDs. A radio transmission cannot be its own evidence. The database serializes competing writes and accepts only one decision per report. Review metadata is stored separately from the original envelope and does not trigger incident transitions.
++- A transaction upgrades a prototype database from version 1 to version 2 by adding report and review tables. UUID deduplication uses the normalized top-level UUID for identity and compares decoded envelopes serialized with sorted keys. Spacing and object key order are ignored. A change in UUID spelling inside the envelope or integer versus decimal representation can produce a conflict. The first accepted envelope remains intact.
++
+ ## Planned architecture
+ 
+-## Shared platform
++### Shared platform
+ - Linux Mint/Debian; Python 3.11+ proposed baseline. Python virtualenv, pinned dependencies after validation, pytest, JSON Schema validation. Separate non-root systemd service user per bot, config in /etc/ares-bots/<bot>/, writable data in /var/lib/ares-bots/<bot>/, logs via journald. No automatic install or service activation in this package.
+ - FastAPI local dashboard/API (bind loopback by default), SQLite WAL with single writer or serialized writes; transactions, backups via SQLite backup API; configurable retention and disk quotas. MQTT via Mosquitto optional. Serve local assets; map layers cached or bundled where licensed. Use HTTPS/authenticated reverse proxy for remote access.
+ - Adapter interfaces produce normalized events; acquisition runs separately from slow analysis and UI. Bounded queues, retry/backoff/timeouts, health heartbeat, graceful shutdown, watchdog, monotonic timers for retries. Store sensitive recordings separately with access checks. No external AI required.
+diff --git a/docs/ROADMAP.md b/docs/ROADMAP.md
+index 77ee3f7c0fd0667d97d28318bcd862c430aa063f..25d6a4f855f6b4f9086aca56e99cefe750b7c09e 100644
+--- a/docs/ROADMAP.md
++++ b/docs/ROADMAP.md
+@@ -1,6 +1,6 @@
+ # ARESemcommBot — Phased roadmap
+ 
+-The separate 0.1.0 prototype demonstrates Phase 0 fixture replay and provides a small timeline and source health view. This repository starts with the Phase 0 design baseline. Manual reports and operator review remain part of Phase 1. Phases 2–5 remain planned.
++Phase 1 incorporates the 0.1.0 fixture importer and adds a private browser dashboard, manual exercise reports, and evidence-backed review. The exercise-only milestone passed its synthetic tests. See the [acceptance criteria](ACCEPTANCE_CRITERIA.md) for coverage. Phases 2–5 remain planned.
+ 
+ | Phase | Milestone | Deliverables | Exit gate |
+ |---|---|---|---|
+@@ -11,8 +11,8 @@ The separate 0.1.0 prototype demonstrates Phase 0 fixture replay and provides a
+ | 4 | Live integration and recovery | MQTT subscriber, backfill, multi-county scopes, offline import/export | Disconnect broker, replay duplicates/out-of-order, recover without event loss after backfill; source silence flagged. |
+ | 5 | Exercise/operational readiness | Access control, backups, retention, tabletop and after-action report | Complete documented mock activation and restoration; EC sign-off on SOP and no automatic transmission/dispatch. |
+ 
+-## First working session
+-Implement an offline fixture importer, SQLite inbox and private event timeline with exercise isolation, duplicate handling and source health. Use synthetic WxBot/RadioBot events before connecting either live service.
++## Phase 1 test session
++Run the example exercise in the [README](../README.md) before adding any operational integration. Use a new exercise database for each run.
+ 
+ ## Definition of done
+ - Demonstrate milestone tests; record platform, versions, fixture data and actual outcomes.
+diff --git a/requirements-dev.txt b/requirements-dev.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc04b4960a7552e403b95f80dcce0b9b4aedc34c
+--- /dev/null
++++ b/requirements-dev.txt
+@@ -0,0 +1 @@
++-r requirements.txt
+diff --git a/requirements.txt b/requirements.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ee1ea1a4270a73d0a83859fefca415177450121
+--- /dev/null
++++ b/requirements.txt
+@@ -0,0 +1 @@
++jsonschema==4.26.0
+diff --git a/src/ares_emcommbot/__init__.py b/src/ares_emcommbot/__init__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4880a7ee951bfc428b27fc310e18e3e0ff1399bd
+--- /dev/null
++++ b/src/ares_emcommbot/__init__.py
+@@ -0,0 +1,3 @@
++"""ARESemcommBot offline exercise tools."""
++
++__version__ = "0.2.0"
+diff --git a/src/ares_emcommbot/__main__.py b/src/ares_emcommbot/__main__.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..57a003c3b47b5959aec28ca5a988f04dd3bc273f
+--- /dev/null
++++ b/src/ares_emcommbot/__main__.py
+@@ -0,0 +1,93 @@
++"""Local exercise console. Run with PYTHONPATH=src python -m ares_emcommbot."""
++import argparse
++import pwd
++import json
++import os
++import sqlite3
++import sys
++from datetime import datetime, timezone
++from pathlib import Path
++from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
++
++from . import __version__
++from .dashboard import serve
++from .inbox import database, import_fixtures, source_health, timeline, timestamp
++
++
++def positive_int(raw):
++    number = int(raw)
++    if not 0 < number <= 2_147_483_647:
++        raise argparse.ArgumentTypeError("expected a positive integer up to 2147483647")
++    return number
++
++
++def port_number(raw):
++    port = int(raw)
++    if not 0 <= port <= 65535:
++        raise argparse.ArgumentTypeError("expected a port from 0 through 65535")
++    return port
++
++
++def aware_time(raw):
++    try:
++        result = datetime.fromisoformat(raw)
++        if result.tzinfo is not None:
++            return result
++    except ValueError:
++        pass
++    raise argparse.ArgumentTypeError("expected an ISO 8601 timestamp with an offset")
++
++
++def emit(value):
++    print(json.dumps(value, sort_keys=True, allow_nan=False))
++
++
++def main():
++    os.umask(0o077)
++    parser = argparse.ArgumentParser(description="Private ARES exercise inbox")
++    parser.add_argument("--version", action="version", version=f"ARESemcommBot {__version__}")
++    parser.add_argument("--db", type=Path, default=Path("data/exercise/events.sqlite3"))
++    commands = parser.add_subparsers(dest="command", required=True)
++    importer = commands.add_parser("import", help="Import exercise .json and .jsonl fixtures")
++    importer.add_argument("fixtures", type=Path, nargs="+")
++    view = commands.add_parser("timeline", help="Show recent exercise events as JSONL")
++    view.add_argument("--area", help="Filter by the exact event area ID")
++    view.add_argument("--timezone", default="America/Chicago", help="IANA display zone")
++    view.add_argument("--limit", type=positive_int, default=50)
++    health = commands.add_parser("health", help="Show exercise source freshness and reported state")
++    health.add_argument("--area", help="Filter by the exact event area ID")
++    health.add_argument("--stale-after", type=positive_int, default=180, metavar="SECONDS")
++    health.add_argument("--as-of", type=aware_time, metavar="TIMESTAMP")
++    browser = commands.add_parser("dashboard", help="Open a private exercise dashboard on loopback")
++    browser.add_argument("--area", default="us-ky-warren", help="Exact exercise area ID")
++    browser.add_argument("--timezone", default="America/Chicago", help="IANA display zone")
++    browser.add_argument("--stale-after", type=positive_int, default=180, metavar="SECONDS")
++    browser.add_argument("--port", type=port_number, default=8103, help="Use 0 for a free port")
++    browser.add_argument("--operator", default=pwd.getpwuid(os.getuid()).pw_name,
++                         help="Audit identity for this local session (default: OS account)")
++    args = parser.parse_args()
++    now = datetime.now(timezone.utc)
++
++    try:
++        if args.command == "import":
++            result = import_fixtures(args.db, args.fixtures, timestamp(now))
++            emit(result)
++            return 2 if result["rejected"] else 0
++        if args.command == "dashboard":
++            serve(args, ZoneInfo(args.timezone))
++            return 0
++        with database(args.db) as db:
++            if args.command == "timeline":
++                zone = ZoneInfo(args.timezone)
++                for event in timeline(db, args.area, args.limit, zone):
++                    emit(event)
++            else:
++                emit(source_health(db, args.area, args.as_of or now, args.stale_after))
++    except (OSError, sqlite3.Error, ValueError, ZoneInfoNotFoundError) as error:
++        print(f"ARESemcommBot: {error}", file=sys.stderr)
++        return 1
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/src/ares_emcommbot/dashboard.py b/src/ares_emcommbot/dashboard.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9cc67dd5bdf12235e1a2f37981d546e11fd7090a
+--- /dev/null
++++ b/src/ares_emcommbot/dashboard.py
+@@ -0,0 +1,329 @@
++"""Loopback browser dashboard for one private exercise and one local operator."""
++import json
++import secrets
++import sqlite3
++from datetime import datetime, timezone
++from html import escape
++from http import HTTPStatus
++from http.cookies import CookieError, SimpleCookie
++from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
++from urllib.parse import parse_qs, urlsplit
++from uuid import UUID
++
++from .inbox import database, source_health, timeline, timestamp
++from .reports import FormError, required_text, review_queue, review_report, submit_report
++
++MAX_FORM_BYTES = 32 * 1024
++PAGE_SIZE = 25
++
++STYLE = """
++:root { color-scheme: light dark; font: 1rem/1.55 system-ui, sans-serif }
++body { max-width: 68rem; margin: 2rem auto; padding: 0 1rem }
++header { border-bottom: thin solid; padding-bottom: 1rem }
++section { margin: 2rem 0 }
++article { padding: 1rem; margin: 1rem 0; border: thin solid GrayText; border-radius: .4rem }
++h1, h2, h3, p { margin: .35rem 0 .75rem }
++label { display: block; margin: .75rem 0 }
++input, textarea, select, button { font: inherit }
++textarea, input { display: block; width: min(100%, 42rem); box-sizing: border-box }
++button { padding: .35rem .75rem; cursor: pointer }
++pre, .report { white-space: pre-wrap; overflow-wrap: anywhere }
++code { overflow-wrap: anywhere }
++nav a { margin-right: 1rem }
++dt { font-weight: 600 }
++dd { margin: 0 0 .5rem }
++"""
++
++
++def page(title, content):
++    return f"""<!doctype html>
++<html lang="en"><head><meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
++<title>{escape(title)} · ARESemcommBot Exercise</title><style>{STYLE}</style></head>
++<body><header><strong>ARESemcommBot · EXERCISE</strong></header>
++<main><h1>{escape(title)}</h1>{content}</main></body></html>"""
++
++
++def event_link(event_id):
++    value = escape(event_id)
++    return f'<a href="/event/{value}"><code>{value}</code></a>'
++
++
++def health_view(health):
++    rows = []
++    for source in health["sources"]:
++        label = source["bot"]
++        if source["instance_id"]:
++            label += f" / {source['instance_id']}"
++        components = []
++        for component in source["components"]:
++            components.append(f"<li>{escape(component['component'])} reported "
++                              f"<strong>{escape(component['state'])}</strong> at "
++                              f"{escape(component['reported_at'])} ({component['freshness']})</li>")
++        detail = f"<ul>{''.join(components)}</ul>" if components else ""
++        last = escape(source["last_event_at"] or "No exercise event received")
++        rows.append(f"<li>{escape(label)} · <strong>{source['freshness']}</strong> · {last}{detail}</li>")
++    return f"""<section id="health"><h2>Source health</h2>
++<p>As of {escape(health['as_of'])}. Stale after {health['stale_after_seconds']} seconds.
++Source freshness describes the exercise feed.</p><ul>{''.join(rows)}</ul></section>"""
++
++
++def timeline_view(events):
++    rows = []
++    for item in events:
++        event = item["event"]
++        pending = ", ".join(item["pending_references"])
++        pending_note = f"<br>Pending references <code>{escape(pending)}</code>" if pending else ""
++        rows.append(f"""<li><strong>{escape(event['event_type'])}</strong> ·
++{escape(item['occurred_local'])} · {escape(event['source']['bot'])} ·
++{escape(event['verification'])} · location basis {escape(event['area']['location_basis'])}
++<br>{event_link(event['event_id'])}{pending_note}</li>""")
++    content = f"<ol>{''.join(rows)}</ol>" if rows else "<p>No events in this exercise area.</p>"
++    return f'<section id="timeline"><h2>Latest events</h2>{content}</section>'
++
++
++def report_form(csrf):
++    return f"""<section id="report"><h2>Manual report</h2>
++<form action="/report" method="post">
++<input type="hidden" name="csrf" value="{csrf}">
++<label>Report<textarea name="description" rows="4" maxlength="2000" required></textarea></label>
++<label>Reported location (optional)<input name="location" maxlength="250"></label>
++<button type="submit">Add to review queue</button>
++</form></section>"""
++
++
++def review_card(row, csrf):
++    location = escape(row["reported_location"] or "Unknown")
++    if row["kind"] == "manual":
++        header = f"Manual report · {escape(row['reporter'])}"
++        description = escape(row["description"])
++        reference = f"<code>{row['id']}</code>"
++    else:
++        event = json.loads(row["raw"])
++        header = f"Radio report · {escape(event['source']['instance_id'])}"
++        text = event["payload"].get("raw_text") or "No radio text supplied."
++        description = escape(text[:2000] + ("…" if len(text) > 2000 else ""))
++        reference = event_link(row["id"])
++    if row["decision"]:
++        links = ", ".join(map(event_link, json.loads(row["evidence_ids"])))
++        review = f"""<dl><dt>Decision</dt><dd>{row['decision'].capitalize()} by
++{escape(row['reviewer'])} at {escape(row['reviewed_at'])}</dd>
++<dt>Reason</dt><dd class="report">{escape(row['reason'])}</dd>
++<dt>Evidence</dt><dd>{links}</dd></dl>"""
++    else:
++        review = f"""<details><summary>Review pending</summary>
++<form action="/review" method="post">
++<input type="hidden" name="csrf" value="{csrf}">
++<input type="hidden" name="kind" value="{row['kind']}">
++<input type="hidden" name="target" value="{row['id']}">
++<label>Decision <select name="decision" required>
++<option value="">Choose a decision</option><option value="verified">Verified</option>
++<option value="rejected">Rejected</option></select></label>
++<label>Reason<textarea name="reason" rows="2" maxlength="1000" required></textarea></label>
++<label>Evidence event UUIDs (separated by spaces or line breaks)
++<textarea name="evidence" rows="2" maxlength="400" required></textarea></label>
++<button type="submit">Record decision</button></form></details>"""
++    return f"""<article><h3>{header}</h3>
++<p>{escape(row['observed'])} · {reference}</p>
++<p class="report">{description}</p><p>Reported location · {location}</p>{review}</article>"""
++
++
++class ExerciseServer(ThreadingHTTPServer):
++    def __init__(self, args, zone, area, operator):
++        self.db = args.db
++        self.area = area
++        self.zone = zone
++        self.operator = operator
++        self.stale_after = args.stale_after
++        self.access_code = secrets.token_urlsafe(24)
++        self.session = secrets.token_urlsafe(32)
++        self.csrf = secrets.token_urlsafe(32)
++        super().__init__(("127.0.0.1", args.port), ExerciseHandler)
++        self.authority = f"127.0.0.1:{self.server_port}"
++
++
++class ExerciseHandler(BaseHTTPRequestHandler):
++    timeout = 5
++
++    def log_message(self, format, *args):
++        # Request targets can contain exercise data pasted into the address bar.
++        pass
++
++    def send_page(self, status, title, body):
++        payload = page(title, body).encode("utf-8")
++        self.send_response(status)
++        self.send_header("Content-Type", "text/html; charset=utf-8")
++        self.send_header("Content-Length", str(len(payload)))
++        self.end_headers()
++        self.wfile.write(payload)
++
++    def end_headers(self):
++        self.send_header("Cache-Control", "no-store")
++        self.send_header("X-Content-Type-Options", "nosniff")
++        self.send_header("Referrer-Policy", "no-referrer")
++        self.send_header("Content-Security-Policy",
++                         "default-src 'none'; style-src 'unsafe-inline'; "
++                         "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
++        super().end_headers()
++
++    def redirect(self, target, *, login=False):
++        self.send_response(HTTPStatus.SEE_OTHER)
++        self.send_header("Location", target)
++        if login:
++            self.send_header("Set-Cookie", f"exercise_session={self.server.session}; "
++                             "Path=/; HttpOnly; SameSite=Strict")
++        self.send_header("Content-Length", "0")
++        self.end_headers()
++
++    def valid_host(self):
++        if self.headers.get_all("Host") == [self.server.authority]:
++            return True
++        self.send_page(HTTPStatus.BAD_REQUEST, "Invalid host", "<p>Use the URL printed in the terminal.</p>")
++        return False
++
++    def signed_in(self):
++        cookies = SimpleCookie()
++        try:
++            cookies.load(self.headers.get("Cookie", ""))
++        except CookieError:
++            return False
++        session = cookies.get("exercise_session")
++        return session is not None and secrets.compare_digest(
++            session.value.encode(), self.server.session.encode()
++        )
++
++    def login_page(self, status=HTTPStatus.OK, message=""):
++        self.send_page(status, "Open exercise dashboard", f"""<p>{escape(message)}</p>
++<form action="/login" method="post">
++<label>Access code from the terminal<input type="password" name="code" required
++autocomplete="off" maxlength="100"></label><button type="submit">Open dashboard</button>
++</form>""")
++
++    def do_GET(self):
++        if not self.valid_host():
++            return
++        if not self.signed_in():
++            self.login_page()
++            return
++        try:
++            location = urlsplit(self.path)
++            if location.path == "/":
++                params = parse_qs(location.query, max_num_fields=2)
++                offset = int(params.get("page", ["0"])[0]) * PAGE_SIZE
++                if not 0 <= offset <= 2_147_483_647:
++                    raise ValueError("Invalid page.")
++                self.dashboard(offset)
++            elif location.path.startswith("/event/"):
++                self.event_detail(str(UUID(location.path.removeprefix("/event/"))))
++            else:
++                self.send_page(HTTPStatus.NOT_FOUND, "Page unavailable", '<a href="/">Dashboard</a>')
++        except ValueError:
++            self.send_page(HTTPStatus.BAD_REQUEST, "Invalid request", '<a href="/">Dashboard</a>')
++        except (OSError, sqlite3.Error):
++            self.storage_error()
++
++    def dashboard(self, offset):
++        server = self.server
++        with database(server.db) as db:
++            events = list(timeline(db, server.area, 50, server.zone))
++            health = source_health(db, server.area, datetime.now(timezone.utc), server.stale_after)
++            rows = list(review_queue(db, server.area, PAGE_SIZE + 1, offset))
++        cards = "".join(review_card(row, server.csrf) for row in rows[:PAGE_SIZE])
++        current = offset // PAGE_SIZE
++        previous = f'<a href="/?page={current - 1}#review">Previous reports</a>' if current else ""
++        following = (f'<a href="/?page={current + 1}#review">More reports</a>'
++                     if len(rows) > PAGE_SIZE else "")
++        self.send_page(HTTPStatus.OK, "Exercise dashboard", f"""
++<p>Area <strong>{escape(server.area)}</strong> · Operator <strong>{escape(server.operator)}</strong>
++· Timeline zone {escape(server.zone.key)}</p>
++<nav><a href="#report">Manual report</a><a href="#review">Review queue</a>
++<a href="#timeline">Latest events</a><a href="#health">Source health</a></nav>
++{health_view(health)}{report_form(server.csrf)}
++<section id="review"><h2>Review queue</h2>
++<p>Use event UUIDs from the timeline as evidence. Location is recorded only when supplied with a
++manual report. A review decision applies to the report.</p>
++{cards or '<p>No reports on this page.</p>'}<nav>{previous}{following}</nav></section>
++{timeline_view(events)}""")
++
++    def event_detail(self, event_id):
++        with database(self.server.db) as db:
++            row = db.execute("SELECT raw FROM inbox WHERE event_id = ? AND area_id = ?",
++                             (event_id, self.server.area)).fetchone()
++        back = '<p><a href="/">Dashboard</a></p>'
++        if row is None:
++            self.send_page(HTTPStatus.NOT_FOUND, "Event unavailable", back)
++            return
++        event = escape(json.dumps(json.loads(row["raw"]), ensure_ascii=False, indent=2))
++        self.send_page(HTTPStatus.OK, "Original event", f"{back}<pre>{event}</pre>")
++
++    def form(self):
++        if self.headers.get_content_type() != "application/x-www-form-urlencoded":
++            raise ValueError("Expected a URL-encoded form.")
++        length = int(self.headers.get("Content-Length", "0"))
++        if not 0 < length <= MAX_FORM_BYTES:
++            raise ValueError("Form size is invalid.")
++        body = self.rfile.read(length).decode("utf-8")
++        fields = parse_qs(body, keep_blank_values=True, errors="strict", max_num_fields=8)
++        if any(len(values) != 1 for values in fields.values()):
++            raise ValueError("Each form field must appear once.")
++        return {name: values[0] for name, values in fields.items()}
++
++    def do_POST(self):
++        if not self.valid_host():
++            return
++        server = self.server
++        origin = self.headers.get("Origin")
++        if origin is not None and origin != f"http://{server.authority}":
++            self.send_page(HTTPStatus.FORBIDDEN, "Request blocked", '<a href="/">Dashboard</a>')
++            return
++        try:
++            fields = self.form()
++            if self.path == "/login":
++                if secrets.compare_digest(fields.get("code", "").encode(), server.access_code.encode()):
++                    self.redirect("/", login=True)
++                else:
++                    self.login_page(HTTPStatus.FORBIDDEN, "Access code is incorrect.")
++                return
++            if not self.signed_in() or not secrets.compare_digest(
++                fields.get("csrf", "").encode(), server.csrf.encode()
++            ):
++                self.send_page(HTTPStatus.FORBIDDEN, "Request blocked", '<a href="/">Dashboard</a>')
++                return
++            if self.path not in ("/report", "/review"):
++                self.send_page(HTTPStatus.NOT_FOUND, "Page unavailable", '<a href="/">Dashboard</a>')
++                return
++            with database(server.db, write=True) as db:
++                now = timestamp(datetime.now(timezone.utc))
++                if self.path == "/report":
++                    submit_report(db, server.area, server.operator, now,
++                                  fields.get("description", ""), fields.get("location", ""))
++                else:
++                    review_report(db, server.area, server.operator, now, fields.get("kind", ""),
++                                  fields.get("target", ""), fields.get("decision", ""),
++                                  fields.get("reason", ""), fields.get("evidence", ""))
++            self.redirect("/#review")
++        except ValueError as error:
++            # Generic built-in parsing errors can contain unsanitized request fields.
++            message = str(error) if isinstance(error, FormError) else "Check the form fields and try again."
++            self.send_page(HTTPStatus.BAD_REQUEST, "Form could not be saved",
++                           f'<p>{escape(message)}</p><a href="/">Dashboard</a>')
++        except (OSError, sqlite3.Error):
++            self.storage_error()
++
++    def storage_error(self):
++        self.send_page(HTTPStatus.SERVICE_UNAVAILABLE, "Exercise database unavailable",
++                       '<p>Check the database path, access permissions and disk space.</p>')
++
++
++def serve(args, zone):
++    area = required_text(args.area, "Exercise area", 200)
++    operator = required_text(args.operator, "Operator", 100)
++    with ExerciseServer(args, zone, area, operator) as server:
++        with database(args.db, write=True):
++            pass
++        print(f"Exercise dashboard URL http://{server.authority}/", flush=True)
++        print(f"Access code {server.access_code}", flush=True)
++        try:
++            server.serve_forever()
++        except KeyboardInterrupt:
++            pass
+diff --git a/src/ares_emcommbot/inbox.py b/src/ares_emcommbot/inbox.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d56fcac5af4ba8731a41811ab8f0640efe3e30c3
+--- /dev/null
++++ b/src/ares_emcommbot/inbox.py
+@@ -0,0 +1,340 @@
++"""Validation and persistent exercise inbox."""
++import hashlib
++import json
++import math
++import os
++import re
++import sqlite3
++import stat
++from collections import Counter
++from contextlib import closing, contextmanager
++from datetime import datetime, timezone
++from itertools import count
++from pathlib import Path
++from urllib.parse import urlsplit
++from uuid import UUID
++
++from jsonschema import Draft202012Validator, FormatChecker
++
++from .reports import REPORTS_SQL, REVIEWS_SQL
++
++SCHEMA = Path(__file__).resolve().parents[2] / "shared/event.schema.json"
++SOURCE_BOTS = ("ARESWxBot", "ARESRadioBot")
++DB_VERSION = 2
++DB_APPLICATION_ID = 1095910725
++MAX_RECORD_BYTES = 1024 * 1024
++
++INBOX_SQL = """
++CREATE TABLE inbox (
++    event_id TEXT PRIMARY KEY,
++    occurred_at TEXT NOT NULL,
++    recorded_at TEXT NOT NULL,
++    area_id TEXT NOT NULL,
++    source_bot TEXT NOT NULL,
++    source_instance TEXT NOT NULL,
++    event_type TEXT NOT NULL,
++    exercise INTEGER NOT NULL CHECK (exercise = 1),
++    raw BLOB NOT NULL,
++    canonical TEXT NOT NULL,
++    imported_at TEXT NOT NULL
++)
++"""
++QUARANTINE_SQL = """
++CREATE TABLE quarantine (
++    digest TEXT NOT NULL,
++    reason TEXT NOT NULL,
++    first_seen_at TEXT NOT NULL,
++    PRIMARY KEY (digest, reason)
++)
++"""
++
++
++FORMATS = FormatChecker()
++UTC_PATTERN = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z")
++URI_PATTERN = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:(?:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=-]|%[0-9A-Fa-f]{2})*")
++
++
++@FORMATS.checks("date-time", raises=ValueError)
++def utc_format(value):
++    # Every date-time in the shared contract is UTC with a trailing Z.
++    if not isinstance(value, str):
++        return True
++    if UTC_PATTERN.fullmatch(value) is None:
++        return False
++    datetime.fromisoformat(value)
++    return True
++
++
++@FORMATS.checks("uri", raises=ValueError)
++def uri_format(value):
++    if not isinstance(value, str):
++        return True
++    if URI_PATTERN.fullmatch(value) is None or value.count("#") > 1:
++        return False
++    parts = urlsplit(value)
++    # Brackets are reserved for the IP literal in the authority.
++    return all("[" not in part and "]" not in part
++               for part in (parts.path, parts.query, parts.fragment))
++
++
++def utc(value):
++    """Convert an ISO timestamp to a stable, sortable UTC representation."""
++    return datetime.fromisoformat(value)
++
++
++def timestamp(value):
++    return value.astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
++
++
++def canonical_json(event):
++    return json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
++
++
++def unique_object(pairs):
++    obj = {}
++    for key, value in pairs:
++        if key in obj:
++            raise ValueError("duplicate JSON property")
++        obj[key] = value
++    return obj
++
++
++def finite_number(value):
++    number = float(value)
++    if not math.isfinite(number):
++        raise ValueError("non-finite JSON number")
++    return number
++
++
++class EventRejected(ValueError):
++    """A safe validation message that contains no fixture content."""
++
++
++def decode_event(raw, validator):
++    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_object,
++                     parse_float=finite_number, parse_constant=finite_number)
++    error = next(validator.iter_errors(obj), None)
++    if error is not None:
++        if isinstance(obj, dict) and obj.get("schema_version") not in (None, "1.0.0"):
++            raise EventRejected("unsupported schema version")
++        raise EventRejected(f"schema validation failed ({error.validator})")
++    if obj["is_exercise"] is not True:
++        raise EventRejected("exercise input required")
++    payload = obj["payload"]
++    kind = obj["event_type"]
++    if kind == "weather.alert" and payload["status"] not in ("exercise", "test"):
++        raise EventRejected("weather alert status must be exercise or test")
++    if utc(obj["recorded_at"]) < utc(obj["occurred_at"]):
++        raise EventRejected("recorded_at precedes occurred_at")
++    intervals = {
++        "weather.alert": ("effective_at", "expires_at"),
++        "radio.transmission": ("started_at", "ended_at"),
++        "ops.sitrep": ("period_start", "period_end"),
++    }
++    if kind in intervals:
++        start, end = intervals[kind]
++        if start in payload and end in payload and utc(payload[end]) < utc(payload[start]):
++            raise EventRejected(f"{end} precedes {start}")
++    canonical = canonical_json(obj)
++    canonical.encode("utf-8")
++    return obj, canonical
++
++
++def require_private(path):
++    info = path.stat()
++    if info.st_uid != os.getuid() or info.st_mode & 0o077:
++        raise OSError(f"{path} must be owned by this user with no group or other access")
++    if path.is_symlink():
++        raise OSError(f"{path} must be a direct path")
++
++
++@contextmanager
++def database(path, *, write=False):
++    """Open only the current exercise database format."""
++    if write:
++        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
++    require_private(path.parent)
++    if write and not path.exists():
++        try:
++            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
++        except FileExistsError:
++            pass
++        else:
++            os.close(fd)
++    require_private(path)
++    if not stat.S_ISREG(path.stat().st_mode):
++        raise OSError("database path must be a regular file")
++    mode = "rw" if write else "ro"
++    with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode={mode}", uri=True)) as db, db:
++        db.row_factory = sqlite3.Row
++        db.execute("PRAGMA foreign_keys = ON")
++        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
++        version = db.execute("PRAGMA user_version").fetchone()[0]
++        application = db.execute("PRAGMA application_id").fetchone()[0]
++        if write and (application, version) == (0, 0):
++            if db.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone():
++                raise ValueError("database already belongs to another application")
++            db.execute(INBOX_SQL)
++            db.execute(QUARANTINE_SQL)
++            db.execute("CREATE INDEX timeline ON inbox (occurred_at, recorded_at, event_id)")
++            db.execute(f"PRAGMA application_id = {DB_APPLICATION_ID}")
++            application, version = DB_APPLICATION_ID, 1
++        if application != DB_APPLICATION_ID or version not in (1, DB_VERSION):
++            raise ValueError("unsupported exercise database format")
++        if write and version == 1:
++            db.execute(REPORTS_SQL)
++            db.execute(REVIEWS_SQL)
++            db.execute(f"PRAGMA user_version = {DB_VERSION}")
++        yield db
++
++
++def fixture_records(path):
++    """Read a JSON object or bounded JSONL records with stable line numbers."""
++    with path.open("rb") as handle:
++        if path.suffix == ".json":
++            raw = handle.read(MAX_RECORD_BYTES + 1)
++            if len(raw) <= MAX_RECORD_BYTES:
++                yield 1, raw
++                return
++            digest = hashlib.sha256(raw)
++            for chunk in iter(lambda: handle.read(MAX_RECORD_BYTES), b""):
++                digest.update(chunk)
++            yield 1, digest.hexdigest()
++            return
++        if path.suffix != ".jsonl":
++            raise ValueError(f"{path.name}: expected a .json or .jsonl file")
++        for number in count(1):
++            raw = handle.readline(MAX_RECORD_BYTES + 1)
++            if not raw:
++                return
++            if len(raw) > MAX_RECORD_BYTES:
++                # Streaming discard keeps a long line from being read as multiple events.
++                digest = hashlib.sha256(raw)
++                while raw and not raw.endswith(b"\n"):
++                    raw = handle.readline(MAX_RECORD_BYTES + 1)
++                    digest.update(raw)
++                yield number, digest.hexdigest()
++            elif raw.strip():
++                yield number, raw
++
++
++def reject(db, digest, reason, imported_at):
++    db.execute(
++        """INSERT INTO quarantine VALUES (?, ?, ?)
++           ON CONFLICT(digest, reason) DO NOTHING""",
++        (digest, reason, imported_at),
++    )
++
++
++def import_fixtures(db_path, paths, imported_at):
++    validator = Draft202012Validator(json.loads(SCHEMA.read_text(encoding="utf-8")),
++                                    format_checker=FORMATS)
++    counts = Counter(inserted=0, duplicates=0, rejected=0)
++    issues = []
++    for path in paths:
++        with database(db_path, write=True) as db:
++            for line, raw in fixture_records(path):
++                reason = None
++                if isinstance(raw, str):
++                    digest = raw
++                    reason = "record exceeds 1 MiB"
++                else:
++                    digest = hashlib.sha256(raw).hexdigest()
++                    try:
++                        event, canonical = decode_event(raw, validator)
++                    except (UnicodeError, json.JSONDecodeError, RecursionError, OverflowError):
++                        reason = "malformed JSON or UTF-8"
++                    except EventRejected as error:
++                        reason = str(error)
++                    except ValueError:
++                        reason = "invalid JSON or timestamp"
++                if reason is None:
++                    event_id = str(UUID(event["event_id"]))
++                    existing = db.execute("SELECT canonical FROM inbox WHERE event_id = ?",
++                                          (event_id,)).fetchone()
++                    if existing is None:
++                        db.execute(
++                            "INSERT INTO inbox VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
++                            (event_id, timestamp(utc(event["occurred_at"])),
++                             timestamp(utc(event["recorded_at"])), event["area"]["area_id"],
++                             event["source"]["bot"], event["source"]["instance_id"],
++                             event["event_type"], raw, canonical, imported_at),
++                        )
++                        counts["inserted"] += 1
++                        continue
++                    if existing["canonical"] == canonical:
++                        counts["duplicates"] += 1
++                        continue
++                    reason = "event ID conflicts with the stored envelope"
++                reject(db, digest, reason, imported_at)
++                counts["rejected"] += 1
++                issues.append({"fixture": path.name, "line": line, "reason": reason})
++    return {"exercise": True, **counts, "issues": issues}
++
++
++def timeline(db, area, limit, zone):
++    records = db.execute(
++        """SELECT raw, imported_at FROM inbox WHERE (? IS NULL OR area_id = ?)
++           ORDER BY occurred_at DESC, recorded_at DESC, event_id DESC LIMIT ?""",
++        (area, area, limit),
++    )
++    for row in records:
++        event = json.loads(row["raw"])
++        references = event["payload"].get("evidence_ids", [])
++        if "supersedes" in event:
++            references = [event["supersedes"], *references]
++        pending = [ref for ref in dict.fromkeys(references)
++                   if db.execute("SELECT 1 FROM inbox WHERE event_id = ?",
++                                 (str(UUID(ref)),)).fetchone() is None]
++        yield {"occurred_local": utc(event["occurred_at"]).astimezone(zone).isoformat(),
++               "timezone": zone.key, "imported_at": row["imported_at"],
++               "pending_references": pending, "event": event}
++
++
++def freshness(seen, as_of, stale_after):
++    if seen is None:
++        return {"age_seconds": None, "freshness": "unknown"}
++    age = (as_of - utc(seen)).total_seconds()
++    return {"age_seconds": age, "freshness": "stale" if age >= stale_after else "fresh"}
++
++
++def source_health(db, area, as_of, stale_after):
++    params = (area, area, timestamp(as_of))
++    activity = db.execute(
++        """SELECT area_id, source_bot, source_instance, MAX(occurred_at) AS seen
++           FROM inbox WHERE (? IS NULL OR area_id = ?) AND occurred_at <= ?
++           GROUP BY area_id, source_bot, source_instance""", params
++    )
++    sources = {(row["area_id"], row["source_bot"], row["source_instance"]): {
++        "area_id": row["area_id"], "bot": row["source_bot"],
++        "instance_id": row["source_instance"], "last_event_at": row["seen"],
++        **freshness(row["seen"], as_of, stale_after), "components": [],
++    } for row in activity}
++    health_events = db.execute(
++        """SELECT raw, area_id, source_bot, source_instance, occurred_at
++           FROM inbox WHERE event_type = 'system.health'
++             AND (? IS NULL OR area_id = ?) AND occurred_at <= ?
++           ORDER BY occurred_at DESC, recorded_at DESC, event_id DESC""", params
++    )
++    seen = set()
++    for row in health_events:
++        event = json.loads(row["raw"])
++        payload = event["payload"]
++        key = (row["area_id"], row["source_bot"], row["source_instance"])
++        component = (*key, payload["component"])
++        if component in seen:
++            continue
++        seen.add(component)
++        sources[key]["components"].append({
++            **payload, "event_id": event["event_id"], "reported_at": event["occurred_at"],
++            "verification": event["verification"],
++            **freshness(row["occurred_at"], as_of, stale_after),
++        })
++    for bot in SOURCE_BOTS:
++        if not any(source["bot"] == bot for source in sources.values()):
++            sources[(area, bot, None)] = {
++                "area_id": area, "bot": bot, "instance_id": None,
++                "last_event_at": None, **freshness(None, as_of, stale_after), "components": [],
++            }
++    return {"exercise": True, "as_of": timestamp(as_of), "stale_after_seconds": stale_after,
++            "sources": list(sources.values())}
+diff --git a/src/ares_emcommbot/reports.py b/src/ares_emcommbot/reports.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..413e9d0bf5ed49f8970f1332e6c8722304d98d37
+--- /dev/null
++++ b/src/ares_emcommbot/reports.py
+@@ -0,0 +1,107 @@
++"""Private exercise reports and one attributable decision per report."""
++import json
++from uuid import UUID, uuid4
++
++REPORTS_SQL = """
++CREATE TABLE manual_reports (
++    report_id TEXT PRIMARY KEY,
++    area_id TEXT NOT NULL,
++    submitted_at TEXT NOT NULL,
++    operator TEXT NOT NULL,
++    description TEXT NOT NULL,
++    reported_location TEXT
++)
++"""
++
++REVIEWS_SQL = """
++CREATE TABLE reviews (
++    review_id TEXT PRIMARY KEY,
++    report_id TEXT UNIQUE REFERENCES manual_reports(report_id),
++    radio_event_id TEXT UNIQUE REFERENCES inbox(event_id),
++    decision TEXT NOT NULL CHECK (decision IN ('verified', 'rejected')),
++    reviewer TEXT NOT NULL,
++    reviewed_at TEXT NOT NULL,
++    reason TEXT NOT NULL,
++    evidence_ids TEXT NOT NULL,
++    CHECK ((report_id IS NULL) <> (radio_event_id IS NULL))
++)
++"""
++
++
++class FormError(ValueError):
++    """A validation message safe to show in the dashboard."""
++
++
++def required_text(value, label, maximum):
++    value = value.strip()
++    if not value or len(value) > maximum or "\x00" in value:
++        raise FormError(f"{label} must contain 1–{maximum} characters.")
++    return value
++
++
++def submit_report(db, area, operator, submitted_at, description, location):
++    description = required_text(description, "Report", 2000)
++    location = required_text(location, "Reported location", 250) if location.strip() else None
++    db.execute(
++        "INSERT INTO manual_reports VALUES (?, ?, ?, ?, ?, ?)",
++        (str(uuid4()), area, submitted_at, operator, description, location),
++    )
++
++
++def review_report(db, area, reviewer, reviewed_at, kind, target, decision, reason, evidence):
++    if decision not in ("verified", "rejected"):
++        raise FormError("Choose verified or rejected.")
++    reason = required_text(reason, "Review reason", 1000)
++    try:
++        target = str(UUID(target))
++        evidence_ids = list(dict.fromkeys(str(UUID(item)) for item in evidence.split()))
++    except ValueError:
++        raise FormError("Use complete event UUIDs for evidence.") from None
++    if not 1 <= len(evidence_ids) <= 10:
++        raise FormError("Supply 1–10 evidence event UUIDs.")
++    if kind == "manual":
++        exists = db.execute(
++            "SELECT 1 FROM manual_reports WHERE report_id = ? AND area_id = ?", (target, area)
++        ).fetchone()
++        report_id, radio_id = target, None
++    elif kind == "radio":
++        exists = db.execute(
++            "SELECT 1 FROM inbox WHERE event_id = ? AND area_id = ? AND event_type = 'radio.transmission'",
++            (target, area),
++        ).fetchone()
++        report_id, radio_id = None, target
++    else:
++        raise FormError("Choose a report from the review queue.")
++    if exists is None:
++        raise FormError("Report is unavailable in this exercise area.")
++    for event_id in evidence_ids:
++        if event_id == radio_id or db.execute(
++            "SELECT 1 FROM inbox WHERE event_id = ? AND area_id = ?", (event_id, area)
++        ).fetchone() is None:
++            raise FormError("Each evidence UUID must identify a separate event in this exercise area.")
++    result = db.execute(
++        "INSERT INTO reviews VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
++        (str(uuid4()), report_id, radio_id, decision, reviewer, reviewed_at, reason,
++         json.dumps(evidence_ids)),
++    )
++    if result.rowcount == 0:
++        raise FormError("This report already has a recorded decision.")
++
++
++def review_queue(db, area, limit, offset):
++    return db.execute(
++        """WITH targets AS (
++               SELECT report_id AS id, 'manual' AS kind, submitted_at AS observed,
++                      operator AS reporter, description, reported_location, NULL AS raw
++               FROM manual_reports WHERE area_id = ?
++               UNION ALL
++               SELECT event_id, 'radio', occurred_at, NULL, NULL, NULL, raw
++               FROM inbox WHERE area_id = ? AND event_type = 'radio.transmission'
++           )
++           SELECT targets.*, reviews.decision, reviews.reviewer, reviews.reviewed_at,
++                  reviews.reason, reviews.evidence_ids
++           FROM targets LEFT JOIN reviews ON
++               (kind = 'manual' AND report_id = id) OR (kind = 'radio' AND radio_event_id = id)
++           ORDER BY decision IS NOT NULL, observed DESC, id LIMIT ? OFFSET ?""",
++        (area, area, limit, offset),
++    )
+diff --git a/tests/test_dashboard.py b/tests/test_dashboard.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e85fcc735f7a06c26c0733722b24bb8ebd909548
+--- /dev/null
++++ b/tests/test_dashboard.py
+@@ -0,0 +1,163 @@
++"""Exercise the dashboard through its HTTP interface and the CLI entry point."""
++import http.client
++import json
++import os
++import re
++import sqlite3
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++from urllib.parse import urlencode
++
++ROOT = Path(__file__).resolve().parents[1]
++EXAMPLES = ROOT / "shared/examples"
++RADIO_ID = "00000000-0000-0000-0000-000000000002"
++WEATHER_ID = "00000000-0000-0000-0000-000000000001"
++
++
++class DashboardTest(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.directory = Path(temp.name)
++        self.db = self.directory / "private" / "inbox.sqlite3"
++        self.command = [sys.executable, "-m", "ares_emcommbot", "--db", str(self.db)]
++        self.options = {"cwd": ROOT, "env": {**os.environ, "PYTHONPATH": str(ROOT / "src")}}
++        self.cookie = None
++
++    def cli(self, *args):
++        return subprocess.check_output([*self.command, *map(str, args)], **self.options, text=True)
++
++    def start_dashboard(self):
++        process = subprocess.Popen(
++            [*self.command, "dashboard", "--port", "0", "--operator", "EXERCISE Operator"],
++            **self.options, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
++        )
++        self.addCleanup(self.stop_dashboard, process)
++        url = process.stdout.readline().strip().split()[-1]
++        self.port = int(url.rsplit(":", 1)[-1].rstrip("/"))
++        self.code = process.stdout.readline().strip().split()[-1]
++        return process
++
++    def stop_dashboard(self, process):
++        if process.poll() is None:
++            process.terminate()
++        process.communicate(timeout=5)
++
++    def request(self, method="GET", path="/", fields=None, **headers):
++        if self.cookie:
++            headers["Cookie"] = self.cookie
++        if fields is not None:
++            headers["Content-Type"] = "application/x-www-form-urlencoded"
++        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
++        try:
++            connection.request(method, path, urlencode(fields) if fields is not None else None, headers)
++            response = connection.getresponse()
++            return response.status, response.read().decode(), dict(response.getheaders())
++        finally:
++            connection.close()
++
++    def login(self):
++        status, _, headers = self.request("POST", "/login", {"code": self.code})
++        self.assertEqual(status, 303)
++        self.cookie = headers["Set-Cookie"].split(";", 1)[0]
++        status, body, _ = self.request()
++        self.assertEqual(status, 200)
++        return re.search(r'name="csrf" value="([^"]+)"', body)[1]
++
++    def test_private_reports_and_terminal_audit(self):
++        paths = sorted(EXAMPLES.glob("*.json"))
++        for expected in (6, 0, 0):
++            self.assertEqual(json.loads(self.cli("import", *paths))["inserted"], expected)
++        self.start_dashboard()
++        status, body, headers = self.request()
++        self.assertEqual(status, 200)
++        self.assertIn("Access code", body)
++        self.assertNotIn("simulated report of water", body)
++        self.assertEqual(headers["Cache-Control"], "no-store")
++        self.assertEqual(self.request(Host="example.test")[0], 400)
++        self.assertEqual(self.request("POST", "/report", {"description": "Unauthorized"})[0], 403)
++
++        csrf = self.login()
++        self.assertEqual(self.request("POST", "/report", {"description": "No CSRF"})[0], 403)
++        self.assertEqual(self.request("POST", "/report", {"csrf": csrf, "description": "Cross origin"},
++                                      Origin="http://example.test")[0], 403)
++        self.assertEqual(self.request("POST", "/report", {
++            "csrf": csrf, "description": "Exercise <script>alert(1)</script>",
++        })[0], 303)
++        self.assertEqual(self.request("POST", "/report", {
++            "csrf": csrf, "description": "Exercise second report", "location": "Test location B",
++        })[0], 303)
++        _, body, _ = self.request()
++        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", body)
++        self.assertNotIn("<script>", body)
++        self.assertIn("Reported location · Unknown", body)
++        self.assertIn("Test location B", body)
++        self.assertIn("location basis receiver", body)
++        self.assertIn("Source health", body)
++        self.assertIn("ops.incident", body)
++
++        with sqlite3.connect(self.db) as db:
++            first, second = [
++                row[0] for row in db.execute("SELECT report_id FROM manual_reports ORDER BY rowid")
++            ]
++        review = {"csrf": csrf, "kind": "manual", "target": first, "decision": "verified",
++                  "reason": "Compared with the synthetic weather exercise event",
++                  "evidence": WEATHER_ID}
++        self.assertEqual(self.request("POST", "/review", {**review, "evidence": ""})[0], 400)
++        self.assertEqual(self.request("POST", "/review", review)[0], 303)
++        self.assertEqual(self.request("POST", "/review", {**review, "decision": "rejected"})[0], 400)
++        self.assertEqual(self.request("POST", "/review", {
++            **review, "target": second, "decision": "rejected", "reason": "Exercise discrepancy",
++        })[0], 303)
++        radio_review = {**review, "kind": "radio", "target": RADIO_ID}
++        self.assertEqual(self.request("POST", "/review", {**radio_review, "evidence": RADIO_ID})[0], 400)
++        self.assertEqual(self.request("POST", "/review", radio_review)[0], 303)
++        self.assertEqual(self.request(path=f"/event/{WEATHER_ID}")[0], 200)
++        with sqlite3.connect(self.db) as db:
++            audits = list(db.execute(
++                "SELECT decision, reviewer, reviewed_at, reason, evidence_ids FROM reviews ORDER BY rowid"
++            ))
++            self.assertEqual([row[0] for row in audits], ["verified", "rejected", "verified"])
++            for _, reviewer, reviewed_at, reason, evidence in audits:
++                self.assertEqual(reviewer, "EXERCISE Operator")
++                self.assertRegex(reviewed_at, r"^\d{4}-\d{2}-\d{2}T.+Z$")
++                self.assertTrue(reason)
++                self.assertEqual(json.loads(evidence), [WEATHER_ID])
++            self.assertEqual(db.execute("SELECT raw FROM inbox WHERE event_id = ?", (RADIO_ID,)).fetchone()[0],
++                             (EXAMPLES / "radio.transmission.json").read_bytes())
++
++    def test_upgrade_restart_and_area_isolation(self):
++        self.cli("import", EXAMPLES / "radio.transmission.json", EXAMPLES / "weather.alert.json")
++        event = json.loads((EXAMPLES / "weather.alert.json").read_text())
++        other_id = "00000000-0000-0000-0000-000000000023"
++        event.update(event_id=other_id)
++        event["area"]["area_id"] = "alternate"
++        fixture = self.directory / "other.json"
++        fixture.write_text(json.dumps(event))
++        self.cli("import", fixture)
++        with sqlite3.connect(self.db) as db:
++            db.executescript("DROP TABLE reviews; DROP TABLE manual_reports; PRAGMA user_version = 1;")
++        self.assertEqual(len(self.cli("timeline").splitlines()), 3)
++        process = self.start_dashboard()
++        csrf = self.login()
++        self.assertEqual(self.request(path=f"/event/{other_id}")[0], 404)
++        review = {"csrf": csrf, "kind": "radio", "target": RADIO_ID, "decision": "rejected",
++                  "reason": "Synthetic exercise evidence", "evidence": other_id}
++        self.assertEqual(self.request("POST", "/review", review)[0], 400)
++        self.assertEqual(self.request("POST", "/review", {**review, "evidence": WEATHER_ID})[0], 303)
++
++        self.stop_dashboard(process)
++        self.start_dashboard()
++        self.assertNotIn("Synthetic exercise evidence", self.request()[1])
++        self.login()
++        self.assertIn("Rejected by", self.request()[1])
++        with sqlite3.connect(self.db) as db:
++            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
++            self.assertEqual(db.execute("SELECT COUNT(*) FROM inbox").fetchone()[0], 3)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/test_exercise_cli.py b/tests/test_exercise_cli.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..57b962a0419051f1a3144196152c735d105ee7fe
+--- /dev/null
++++ b/tests/test_exercise_cli.py
+@@ -0,0 +1,117 @@
++"""Exercise the public CLI using only fictional events and temporary databases."""
++import json
++import os
++import sqlite3
++import stat
++import subprocess
++import sys
++import tempfile
++import unittest
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++EXAMPLES = ROOT / "shared/examples"
++
++
++def sample(name):
++    return json.loads((EXAMPLES / f"{name}.json").read_text())
++
++
++class ExerciseCLI(unittest.TestCase):
++    def setUp(self):
++        temp = tempfile.TemporaryDirectory()
++        self.addCleanup(temp.cleanup)
++        self.directory = Path(temp.name)
++        self.db = self.directory / "private" / "events.sqlite3"
++        self.command = [sys.executable, "-m", "ares_emcommbot", "--db", str(self.db)]
++        self.options = dict(cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
++                            text=True, capture_output=True)
++
++    def cli(self, *args, status=0):
++        result = subprocess.run([*self.command, *map(str, args)], **self.options, check=False)
++        self.assertEqual(result.returncode, status, result.stderr or result.stdout)
++        return [json.loads(line) for line in result.stdout.splitlines()]
++
++    def test_replay_permissions_and_provenance(self):
++        paths = sorted(EXAMPLES.glob("*.json"))
++        self.assertEqual(self.cli("import", *paths)[0]["inserted"], 6)
++        replay = self.cli("import", *paths)[0]
++        self.assertEqual((replay["inserted"], replay["duplicates"]), (0, 6))
++        self.assertEqual(stat.S_IMODE(self.db.stat().st_mode), 0o600)
++        self.assertEqual(stat.S_IMODE(self.db.parent.stat().st_mode), 0o700)
++        rows = self.cli("timeline", "--area", "us-ky-warren")
++        self.assertEqual(len(rows), 6)
++        radio = next(row for row in rows if row["event"]["event_type"] == "radio.transmission")
++        self.assertEqual(radio["event"], sample("radio.transmission"))
++        self.assertEqual(radio["occurred_local"], "2026-12-16T13:00:00-06:00")
++        self.assertEqual(self.cli("timeline", "--area", "another-area"), [])
++        with sqlite3.connect(self.db) as db:
++            raw = db.execute("SELECT raw FROM inbox WHERE event_type='radio.transmission'").fetchone()
++        self.assertEqual(raw[0], (EXAMPLES / "radio.transmission.json").read_bytes())
++        self.db.chmod(0o644)
++        self.cli("timeline", status=1)
++
++    def test_quarantine_keeps_no_rejected_payload(self):
++        radio = sample("radio.transmission")
++        conflict = {**radio, "verification": "operator_verified"}
++        live = {**radio, "is_exercise": False}
++        unknown = {**radio, "schema_version": "2.0.0"}
++        alert = sample("weather.alert")
++        alert["payload"]["status"] = "actual"
++        bad_clock = {**radio, "occurred_at": "2026-12-16T19:00Z"}
++        bad_url = sample("weather.alert")
++        bad_url["payload"]["official_url"] = "relative path"
++        paths = self.directory / "mix.jsonl"
++        encoded = [json.dumps(event) for event in (radio, conflict, live, unknown, alert, bad_clock, bad_url)]
++        paths.write_text("\n".join([*encoded, '{"bad":', ""]))
++        result = self.cli("import", paths, status=2)[0]
++        self.assertEqual((result["inserted"], result["rejected"]), (1, 7))
++        self.assertEqual([issue["line"] for issue in result["issues"]], [2, 3, 4, 5, 6, 7, 8])
++        self.cli("import", paths, status=2)
++        self.assertEqual(self.cli("timeline")[0]["event"], radio)
++        with sqlite3.connect(self.db) as db:
++            self.assertEqual(db.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0], 7)
++            self.assertEqual([column[1] for column in db.execute("PRAGMA table_info(quarantine)")],
++                             ["digest", "reason", "first_seen_at"])
++
++    def test_late_evidence_resolves_and_health_stales_by_event_time(self):
++        self.cli("import", EXAMPLES / "ops.incident.json", EXAMPLES / "system.health.json")
++        incident = next(row for row in self.cli("timeline")
++                        if row["event"]["event_type"] == "ops.incident")
++        self.assertEqual(len(incident["pending_references"]), 2)
++        health = self.cli("health", "--as-of", "2026-12-16T19:03:00Z")[0]
++        sources = {source["bot"]: source for source in health["sources"]}
++        self.assertEqual(sources["ARESRadioBot"]["freshness"], "unknown")
++        component = sources["ARESWxBot"]["components"][0]
++        self.assertEqual((component["state"], component["freshness"]), ("offline", "stale"))
++        self.cli("import", EXAMPLES / "radio.transmission.json", EXAMPLES / "weather.alert.json")
++        incident = next(row for row in self.cli("timeline")
++                        if row["event"]["event_type"] == "ops.incident")
++        self.assertEqual(incident["pending_references"], [])
++        older = sample("system.health")
++        older.update(event_id="00000000-0000-0000-0000-000000000010",
++                     occurred_at="2026-12-16T18:59:20Z", recorded_at="2026-12-16T19:05:00Z")
++        older["payload"]["state"] = "ok"
++        fixture = self.directory / "older.json"
++        fixture.write_text(json.dumps(older))
++        self.cli("import", fixture)
++        health = self.cli("health", "--as-of", "2026-12-16T19:01:00Z")[0]
++        wx = next(source for source in health["sources"] if source["bot"] == "ARESWxBot")
++        self.assertEqual((wx["components"][0]["state"], wx["freshness"]), ("offline", "fresh"))
++
++    def test_oversized_line_recovers_and_concurrent_retry_is_idempotent(self):
++        fixture = self.directory / "large.jsonl"
++        radio = json.dumps(sample("radio.transmission")).encode()
++        fixture.write_bytes(b"x" * (2 * 1024 * 1024) + b"\n" + radio + b"\n")
++        commands = [*self.command, "import", str(fixture)]
++        with subprocess.Popen(commands, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
++                              cwd=ROOT, env=self.options["env"], text=True) as first:
++            second_output = self.cli("import", fixture, status=2)[0]
++            output, error = first.communicate(timeout=10)
++        self.assertEqual(first.returncode, 2, error)
++        self.assertEqual(json.loads(output)["inserted"] + second_output["inserted"], 1)
++        self.assertEqual(len(self.cli("timeline")), 1)
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/tests/validate_events.py b/tests/validate_events.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9717afb56f520a5074aa086562f2489ed2dff1fb
+--- /dev/null
++++ b/tests/validate_events.py
+@@ -0,0 +1,42 @@
++#!/usr/bin/env python3
++"""Offline shared schema smoke tests. No bot runtime or network needed."""
++import copy
++import hashlib
++import json
++from pathlib import Path
++from jsonschema import Draft202012Validator
++import sys
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
++from ares_emcommbot.inbox import FORMATS
++
++shared = Path(__file__).resolve().parents[1] / "shared"
++schema = json.loads((shared / "event.schema.json").read_text())
++Draft202012Validator.check_schema(schema)
++validator = Draft202012Validator(schema, format_checker=FORMATS)
++samples = []
++for filepath in sorted((shared / "examples").glob("*.json")):
++    sample = json.loads(filepath.read_text())
++    validator.validate(sample)
++    samples.append(sample)
++    print("PASS", filepath.name)
++assert len(samples) == 6
++for field, value in [("schema_version", "2.0.0"), ("event_id", "bad-id"),
++                     ("occurred_at", "yesterday"), ("event_type", "unknown")]:
++    invalid = copy.deepcopy(samples[0])
++    invalid[field] = value
++    assert not validator.is_valid(invalid), field
++invalid = copy.deepcopy(samples[0])
++del invalid["source"]
++assert not validator.is_valid(invalid)
++radio = next(s for s in samples if s["event_type"] == "radio.transmission")
++invalid = copy.deepcopy(radio)
++invalid["payload"]["frequency_hz"] = -1
++assert not validator.is_valid(invalid)
++invalid = copy.deepcopy(radio)
++invalid["source"]["bot"] = "ARESWxBot"
++assert not validator.is_valid(invalid)
++for line in (shared / "SHA256SUMS").read_text().splitlines():
++    digest, filename = line.split("  ", 1)
++    assert hashlib.sha256((shared / filename).read_bytes()).hexdigest() == digest, filename
++print("PASS 6 positive / 7 negative tests and shared checksums")

@@ -8,16 +8,24 @@ Combine verified weather events, unverified radio observations and operator repo
 WxBot + RadioBot → MQTT/inbox or offline JSONL → validation + dedup → event store → rules + incident review → approval → private dashboard / SITREP
 ```
 
-## Behavior in the separate 0.1.0 prototype
+## Exercise inbox and diagnostic views
 
 - The import command reads local exercise fixtures, validates the unchanged Draft 2020-12 schema and checks exercise routing and time ranges. SQLite serializes writes in one transaction per file. The inbox keeps the original envelope bytes, source metadata and import timestamp. Retrying an event ID with the same decoded content is idempotent. A conflicting envelope or bad input is recorded in a digest-only quarantine. CLI output ties rejections to fixture names and line numbers.
 - The exercise database has a version and application ID and uses a local account's filesystem permissions for privacy. The timeline and health open it read-only. Exercise-only import rejects live and ambiguous alert status. The inbox uses an exercise constraint and has no live view. Use separate private database directories for separate exercise sessions.
 - The timeline sorts by occurrence time, record time and ID. The displayed time zone is configurable. It preserves supplied provenance and labels. Evidence and supersession references resolve as the corresponding events arrive. Stored envelopes do not change. The first slice stores supplied geometry as provenance; geographic validation and mapping are future work.
 - Source health uses event time and groups evidence by area, bot and instance. For each component it presents the latest report as of the requested time, alongside its age and freshness. Absent WxBot or RadioBot evidence shows unknown freshness. Reports delayed in transit and replays retain their original time. Health is scoped to the exercise inbox and does not evaluate hazards.
 
+## Phase 1 dashboard
+
+- The Python standard-library dashboard binds to `127.0.0.1`. A random terminal access code grants a session cookie, and state-changing forms require a session and a separate CSRF token. The launch-time operator label defaults to the OS user and is recorded with actions. Per-user authentication and roles are planned for operational use.
+- The timeline shows the original event type, source, supplied verification, and location basis. The original event is available behind its UUID. Source health reports exercise feed activity and component freshness independently of incident state.
+- Manual reports are exercise-local SQLite records with an area, operator, UTC submission time, description, and optional operator-provided location text. The queue includes manual reports and radio transmissions. The area scopes access and evidence. Receiver metadata and county labels do not populate the report location.
+- Each decision records the reviewer, UTC time, verified or rejected status, reason, and up to ten existing same-area evidence IDs. A radio transmission cannot be its own evidence. The database serializes competing writes and accepts only one decision per report. Review metadata is stored separately from the original envelope and does not trigger incident transitions.
+- A transaction upgrades a prototype database from version 1 to version 2 by adding report and review tables. UUID deduplication uses the normalized top-level UUID for identity and compares decoded envelopes serialized with sorted keys. Spacing and object key order are ignored. A change in UUID spelling inside the envelope or integer versus decimal representation can produce a conflict. The first accepted envelope remains intact.
+
 ## Planned architecture
 
-## Shared platform
+### Shared platform
 - Linux Mint/Debian; Python 3.11+ proposed baseline. Python virtualenv, pinned dependencies after validation, pytest, JSON Schema validation. Separate non-root systemd service user per bot, config in /etc/ares-bots/<bot>/, writable data in /var/lib/ares-bots/<bot>/, logs via journald. No automatic install or service activation in this package.
 - FastAPI local dashboard/API (bind loopback by default), SQLite WAL with single writer or serialized writes; transactions, backups via SQLite backup API; configurable retention and disk quotas. MQTT via Mosquitto optional. Serve local assets; map layers cached or bundled where licensed. Use HTTPS/authenticated reverse proxy for remote access.
 - Adapter interfaces produce normalized events; acquisition runs separately from slow analysis and UI. Bounded queues, retry/backoff/timeouts, health heartbeat, graceful shutdown, watchdog, monotonic timers for retries. Store sensitive recordings separately with access checks. No external AI required.
